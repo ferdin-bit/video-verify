@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LINE 视频发送条件检测</title>
+<style>
+  :root{
+    --bg:#f5f6f8;
+    --card:#ffffff;
+    --line:#e6e8ec;
+    --text:#1b1f24;
+    --text-2:#5b6472;
+    --text-3:#8a93a1;
+    --green:#06c755;
+    --green-soft:#e8f8ee;
+    --red:#d93025;
+    --red-soft:#fdecea;
+    --amber:#b26a00;
+    --amber-soft:#fff4e0;
+    --blue:#1a73e8;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:32px 20px 64px;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  header h1{font-size:22px;margin:0 0 6px;letter-spacing:-.2px}
+  header p{margin:0;color:var(--text-2);font-size:13px}
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:20px;
+    margin-top:20px;
+  }
+  /* ---------- 选择区 ---------- */
+  .drop{
+    border:1.5px dashed #ccd2db;
+    border-radius:12px;
+    padding:28px 20px;
+    text-align:center;
+    transition:.15s ease;
+    background:#fbfcfd;
+  }
+  .drop.hover{border-color:var(--green);background:var(--green-soft)}
+  .drop .big{font-size:15px;font-weight:600;margin-bottom:6px}
+  .drop .sub{color:var(--text-3);font-size:12.5px;margin-bottom:16px}
+  .btn{
+    appearance:none;border:0;cursor:pointer;
+    background:var(--green);color:#fff;
+    font-size:14px;font-weight:600;
+    padding:10px 22px;border-radius:999px;
+    transition:.15s ease;
+  }
+  .btn:hover{filter:brightness(.95)}
+  .btn:active{transform:translateY(1px)}
+  .btn.ghost{
+    background:#fff;color:var(--text-2);
+    border:1px solid var(--line);font-weight:500;
+  }
+  /* ---------- 结论条 ---------- */
+  .verdict{
+    display:flex;gap:14px;align-items:flex-start;
+    border-radius:12px;padding:16px 18px;
+  }
+  .verdict .icon{
+    flex:0 0 34px;height:34px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-size:18px;font-weight:700;color:#fff;
+  }
+  .verdict h2{margin:0 0 4px;font-size:16px}
+  .verdict p{margin:0;font-size:13px;color:var(--text-2)}
+  .v-pass{background:var(--green-soft)}
+  .v-pass .icon{background:var(--green)}
+  .v-fail{background:var(--red-soft)}
+  .v-fail .icon{background:var(--red)}
+  .v-warn{background:var(--amber-soft)}
+  .v-warn .icon{background:var(--amber)}
+  .v-idle{background:#f1f3f6}
+  .v-idle .icon{background:#98a1ae}
+
+  /* ---------- 表格 ---------- */
+  h3.sec{
+    font-size:13px;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--text-3);margin:26px 0 10px;font-weight:600;
+  }
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+  th{color:var(--text-3);font-weight:600;font-size:12px;background:#fafbfc}
+  tr:last-child td{border-bottom:0}
+  td.k{color:var(--text-2);width:132px;white-space:nowrap}
+  td.v{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  .tag{
+    display:inline-flex;align-items:center;gap:5px;
+    font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;
+    white-space:nowrap;
+  }
+  .t-pass{background:var(--green-soft);color:#067d36}
+  .t-fail{background:var(--red-soft);color:#a8231b}
+  .t-warn{background:var(--amber-soft);color:var(--amber)}
+  .t-skip{background:#f1f3f6;color:var(--text-3)}
+  .reason{color:var(--text-2);font-size:12.5px;margin-top:3px}
+  code{
+    font-family:var(--mono);font-size:12px;
+    background:#f2f4f7;padding:1px 5px;border-radius:4px;color:#4a5260;
+  }
+  .note{
+    margin-top:14px;padding:12px 14px;border-radius:10px;
+    background:#f7f9fc;border:1px solid #e8eef7;
+    font-size:12.5px;color:var(--text-2);
+  }
+  .note b{color:var(--text)}
+  .rules li{margin:6px 0;color:var(--text-2);font-size:13px}
+  .rules code{color:#3c4452}
+  .foot{margin-top:18px;color:var(--text-3);font-size:12px;text-align:center}
+  .row-actions{display:flex;gap:10px;justify-content:center;margin-top:14px}
+  .hidden{display:none !important}
+  @media (max-width:560px){
+    td.k{width:auto}
+    th:nth-child(3),td:nth-child(3){display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>LINE 视频发送条件检测</h1>
+    <p>按 LINE Chrome 扩展 3.7.2 的实际判定逻辑，检测文件是否会以 <code style="background:none;padding:0">contentType: 2 (VIDEO)</code> 发送，否则指出是哪一项属性导致被降级为 <code style="background:none;padding:0">14 (FILE)</code>。</p>
+  </header>
+
+  <!-- 选择文件 -->
+  <section class="card">
+    <div class="drop" id="drop">
+      <div class="big">选择要检测的文件</div>
+      <div class="sub">也可以把文件拖到这里 · 全部检测在本地完成，不上传任何数据</div>
+      <button class="btn" id="pick">选择文件</button>
+      <input type="file" id="file" class="hidden">
+    </div>
+  </section>
+
+  <!-- 结果 -->
+  <section id="result" class="hidden">
+    <div class="card" style="padding:18px">
+      <div class="verdict v-idle" id="verdict">
+        <div class="icon">…</div>
+        <div><h2 id="verdictTitle">检测中</h2><p id="verdictDesc"></p></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="sec" style="margin-top:0">文件属性</h3>
+      <table id="fileInfo"></table>
+
+      <h3 class="sec">逐项校验</h3>
+      <table id="checks">
+        <thead>
+          <tr><th>属性</th><th>实测值</th><th>要求</th><th style="width:74px">结果</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <h3 class="sec">诊断</h3>
+      <div id="diag"></div>
+    </div>
+  </section>
+
+  <!-- 规则说明 -->
+  <section class="card rules">
+    <h3 class="sec" style="margin-top:0">检测依据（与扩展代码一一对应）</h3>
+    <ul>
+      <li><b>类型只看扩展名</b>，不看 MIME、不看文件头：<code>jk(name, e2eeFlowMap)</code> 用 <code>/\.([^.]+)$/</code> 取后缀后匹配白名单（<code>main.js</code> 约 1,944,734 字节）。</li>
+      <li><b>视频白名单</b>：普通会话 <code>mp4 / avi / mkv / mpeg / mov / wmv / m4v / 3gp</code>；开启 Letter Sealing 且媒体流为 V2 时收窄为 <code>mp4 / mov / m4v / 3gp</code>。</li>
+      <li><b>体积上限</b>：<code>Dk()</code>，单文件 1 GB，视频 ≤ 200 MB（209,715,200 字节）。</li>
+      <li><b>时长上限</b>：<code>Ok()</code> 用 <code>&lt;video&gt;</code> 读 duration 并 <code>×1000</code> 转毫秒，<code>if (e &lt;= 3e5)</code> 才继续，即 ≤ 5 分钟（<code>main.js</code> 约 1,995,900 字节）。</li>
+      <li><b>可解码性</b>：<code>Ik()</code> 用 <code>videoWidth / videoHeight</code> 算缩略图尺寸；若为 0，<code>Rk()</code> 得到 <code>NaN</code> → canvas 变 0×0 → <code>toBlob</code> 返回 <code>null</code> → 抛 <code>IMAGE_RESIZE_FAILED</code>。</li>
+      <li><b>兜底</b>：<code>CP()</code> 的 <code>catch</code> 会把任何异常统一改写成 <code>{ type: EU.FILE }</code>，界面无任何提示 —— 这就是「2 变 14」的真实来源。</li>
+    </ul>
+    <div class="note">
+      <b>说明：</b>本工具无法判断收件方会话是否开启了 Letter Sealing（媒体流 V2），因此扩展名白名单按两种模式分别给出结论；E2EE 下还会多一步「转码 mp4 失败 → 降级 FILE」（<code>jP()</code> 的 catch），该步骤依赖 wasm 转码器，浏览器端无法离线复现，若前述 7 项全部通过仍被降级，即属于此种情况。
+    </div>
+  </section>
+
+  <div class="foot">LINE Chrome 扩展 v3.7.2 · 判定阈值取自 static/js/main.js</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ============================================================
+   * 1. 规则常量（严格对齐扩展代码）
+   * ============================================================ */
+
+  // 扩展里 dp = merge(mime-db.extensions, {audio/aac:["adts","aac"], image/jpeg:["jpg",...]})
+  var MIME_EXT = {
+    "image/jpeg": ["jpeg", "jpg", "jpe"],
+    "image/png": ["png"],
+    "image/gif": ["gif"],
+    "image/bmp": ["bmp"],
+    "video/mp4": ["mp4", "mp4v", "mpg4"],
+    "video/x-msvideo": ["avi"],
+    "video/x-matroska": ["mkv", "mk3d", "mks"],
+    "video/mpeg": ["mpeg", "mpg", "mpe", "m1v", "m2v"],
+    "video/quicktime": ["qt", "mov"],
+    "video/x-ms-wmv": ["wmv"],
+    "video/x-m4v": ["m4v"],
+    "video/3gpp": ["3gp", "3gpp"],
+    "audio/aac": ["adts", "aac"],
+    "audio/mpeg": ["mpga", "mp2", "mp2a", "mp3", "m2a", "m3a"],
+    "audio/x-wav": ["wav"],
+    "audio/x-ms-wma": ["wma"],
+    "audio/x-m4a": ["m4a"],
+    "audio/x-m4p": ["m4p"]
+  };
+
+  function buildRe(mimes) {
+    var seen = {}, list = [];
+    mimes.forEach(function (m) {
+      (MIME_EXT[m] || []).forEach(function (e) {
+        if (!seen[e]) { seen[e] = 1; list.push(e); }
+      });
+    });
+    return new RegExp("\\.(" + list.join("|") + ")$", "i");
+  }
+
+  var RE_IMAGE = buildRe(["image/jpeg", "image/png", "image/gif", "image/bmp"]);
+
+  // 普通会话（V1 / 未知）
+  var RE_VIDEO_V1 = buildRe(["video/mp4", "video/x-msvideo", "video/x-matroska",
+    "video/mpeg", "video/quicktime", "video/x-ms-wmv", "video/x-m4v", "video/3gpp"]);
+  var RE_AUDIO_V1 = buildRe(["audio/aac", "audio/mpeg", "audio/x-wav",
+    "audio/x-ms-wma", "audio/x-m4a", "audio/x-m4p"]);
+
+  // E2EE 媒体流 V2（收窄）
+  var RE_VIDEO_V2 = buildRe(["video/mp4", "video/quicktime", "video/x-m4v", "video/3gpp"]);
+  var RE_AUDIO_V2 = buildRe(["audio/aac", "audio/mpeg", "audio/x-wav", "audio/x-m4a", "audio/x-m4p"]);
+
+  var EXT_HP = /\.([^.]+)$/;                 // hp
+  var MAX_TOTAL = 1 * Math.pow(1024, 3);     // gp = 2^30
+  var MAX_VIDEO_SIZE = 209715200;            // 200 MB
+  var MAX_DURATION_MS = 3e5;                 // 300000 ms
+  var THUMB_W = 384, THUMB_H = 288, THUMB_QUALITY = 0.3, TARGET_TIME_MS = 1000;
+
+  // 与扩展 jk() 完全相同的判定顺序
+  function classify(name, flow) {
+    var isV2 = flow === "V2";
+    if (RE_IMAGE.test(name)) return "image";
+    if ((isV2 ? RE_VIDEO_V2 : RE_VIDEO_V1).test(name)) return "video";
+    if ((isV2 ? RE_AUDIO_V2 : RE_AUDIO_V1).test(name)) {
+      return /\.(m4a|aac)$/i.test(name) ? "voice" : "audio";
+    }
+    if (/\.pdf$/i.test(name)) return "pdf";
+    if (/\.psd$/i.test(name)) return "photoshop";
+    if (/\.ai$/i.test(name)) return "illustrator";
+    if (/\.(pptx|ppt|potx|pot|ppsx|pps|odp)$/i.test(name)) return "powerpoint";
+    if (/\.xl(sx|s|tx|t|sb)$/i.test(name)) return "excel";
+    if (/\.do(cx|c|tx|t)$/i.test(name)) return "word";
+    if (/\.(txt|rtf|hwp|csv|tsv)$/i.test(name)) return "document";
+    if (/\.zip$/i.test(name)) return "zip";
+    return "unknown";
+  }
+
+  // Dk()
+  function sizeCheck(file) {
+    if (file.size > MAX_TOTAL) return { ok: false, cap: MAX_TOTAL };
+    var kind = classify(file.name, "V1");
+    if (kind === "image") return { ok: file.size <= 20971520, cap: 20971520 };
+    if (kind === "video") return { ok: file.size <= MAX_VIDEO_SIZE, cap: MAX_VIDEO_SIZE };
+    if (kind === "audio" || kind === "voice") return { ok: file.size <= 31457280, cap: 31457280 };
+    return { ok: true, cap: MAX_TOTAL };
+  }
+
+  // Ok()
+  function probeDuration(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.preload = "metadata"; v.src = url;
+      var done = false;
+      var timer = setTimeout(function () {
+        finish({ ok: false, kind: "timeout", message: "loadedmetadata 12s 内未触发（扩展里 Ok() 会一直挂起，消息卡在发送中）" });
+      }, 12000);
+      function finish(r) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        v.removeEventListener("loadedmetadata", onMeta);
+        v.removeEventListener("error", onErr);
+        URL.revokeObjectURL(url);
+        resolve(r);
+      }
+      function onMeta() {
+        finish({
+          ok: true,
+          durationMs: Math.floor(v.duration * 1000),
+          duration: v.duration,
+          videoWidth: v.videoWidth,
+          videoHeight: v.videoHeight,
+          element: null
+        });
+      }
+      function onErr() {
+        var e = v.error;
+        finish({
+          ok: false,
+          kind: "decode",
+          code: e ? e.code : "null",
+          message: e ? (e.message || "媒体错误 code=" + e.code) : "未知媒体错误"
+        });
+      }
+      v.addEventListener("loadedmetadata", onMeta);
+      v.addEventListener("error", onErr);
+    });
+  }
+
+  // 扩展里截帧：canplay → currentTime = 1000/1000 → timeupdate → Ik()
+  function probeThumbnail(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.src = url;
+      var done = false;
+      var timer = setTimeout(function () {
+        finish({ ok: false, kind: "timeout", message: "canplay / timeupdate 10s 内未触发，Promise 不会结束（扩展中表现为一直转圈）" });
+      }, 10000);
+
+      function cleanup() {
+        v.removeEventListener("canplay", onCanPlay);
+        v.removeEventListener("timeupdate", onTimeUpdate);
+        v.removeEventListener("error", onErr);
+        clearTimeout(timer);
+        URL.revokeObjectURL(url);
+      }
+      function finish(r) { if (done) return; done = true; cleanup(); resolve(r); }
+
+      function onCanPlay() {
+        try { v.currentTime = TARGET_TIME_MS / 1000; } catch (e) { finish({ ok: false, kind: "seek", message: e.name + ": " + e.message }); }
+      }
+      function onErr() {
+        var e = v.error;
+        finish({ ok: false, kind: "video-error", message: "截帧时视频元素报错 code=" + (e ? e.code : "null") });
+      }
+      function onTimeUpdate() {
+        // ---- Ik() 复刻 ----
+        var w = v.videoWidth, h = v.videoHeight;
+        if (w === 0 || h === 0) {
+          finish({
+            ok: false, kind: "zero-dims",
+            message: "videoWidth=" + w + "，videoHeight=" + h + "（浏览器没有解出任何视频帧）"
+          });
+          return;
+        }
+        var scale = Math.min(THUMB_W / w, THUMB_H / h);   // resizeType: "contain"
+        var cw = Math.round(w * scale), ch = Math.round(h * scale);
+        var canvas = document.createElement("canvas");
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext("2d");
+        if (!ctx) { finish({ ok: false, kind: "ctx", message: "getContext('2d') 返回 null" }); return; }
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, cw, ch);
+        try {
+          ctx.drawImage(v, 0, 0, cw, ch);
+        } catch (e) {
+          finish({ ok: false, kind: "draw", message: "drawImage 抛错 " + e.name + ": " + e.message });
+          return;
+        }
+        canvas.toBlob(function (blob) {
+          if (!blob) {
+            finish({ ok: false, kind: "blob-null", message: "canvas(" + cw + "×" + ch + ").toBlob 返回 null → IMAGE_RESIZE_FAILED" });
+          } else {
+            finish({ ok: true, size: blob.size, width: cw, height: ch });
+          }
+        }, "image/jpeg", THUMB_QUALITY);
+      }
+
+      v.addEventListener("canplay", onCanPlay);
+      v.addEventListener("timeupdate", onTimeUpdate);
+      v.addEventListener("error", onErr);
+    });
+  }
+
+  /* ============================================================
+   * 2. MP4 容器解析（用于指出具体编码，非判定依据）
+   * ============================================================ */
+
+  var CODEC_MAP = {
+    avc1: { label: "H.264 / AVC", support: "pass" },
+    avc3: { label: "H.264 / AVC", support: "pass" },
+    hvc1: { label: "HEVC / H.265", support: "warn" },
+    hev1: { label: "HEVC / H.265", support: "warn" },
+    av01: { label: "AV1", support: "pass" },
+    vp09: { label: "VP9", support: "pass" },
+    mp4v: { label: "MPEG-4 Part 2 (mp4v)", support: "fail" },
+    apch: { label: "Apple ProRes 422 HQ", support: "fail" },
+    apcn: { label: "Apple ProRes 422", support: "fail" },
+    mjpg: { label: "Motion JPEG", support: "fail" }
+  };
+
+  function u32(dv, o) { return dv.getUint32(o); }
+  function fourcc(u8, o) {
+    return String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+  }
+
+  async function readSlice(file, start, end) {
+    return new Uint8Array(await file.slice(start, end).arrayBuffer());
+  }
+
+  // 扫描顶层 box，找到 moov 后整块读出
+  async function findMoov(file) {
+    var off = 0, size = file.size, guard = 0;
+    while (off + 8 <= size && guard++ < 500) {
+      var head = await readSlice(file, off, Math.min(off + 16, size));
+      if (head.length < 8) return null;
+      var dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+      var boxSize = u32(dv, 0);
+      var type = fourcc(head, 4);
+      var hdr = 8;
+      if (boxSize === 1) {
+        if (head.length < 16) return null;
+        boxSize = Number(dv.getBigUint64(8));
+        hdr = 16;
+      } else if (boxSize === 0) {
+        boxSize = size - off;
+      }
+      if (boxSize < 8) return null;
+      if (type === "moov") {
+        var buf = await readSlice(file, off, Math.min(off + boxSize, size));
+        return { buf: buf, hdr: hdr };
+      }
+      off += boxSize;
+    }
+    return null;
+  }
+
+  function parseMoov(moov) {
+    var buf = moov.buf, hdr = moov.hdr;
+    var out = { durationSec: null, videoCodec: null, width: null, height: null };
+    var searchFrom = hdr;
+
+    // mvhd
+    var idx = indexOfAscii(buf, "mvhd", searchFrom);
+    if (idx > 0) {
+      var ver = buf[idx + 4];
+      var dv = new DataView(buf.buffer, buf.byteOffset);
+      try {
+        if (ver === 0) {
+          var ts = dv.getUint32(idx + 16);
+          var dur = dv.getUint32(idx + 20);
+          if (ts) out.durationSec = dur / ts;
+        } else {
+          var ts1 = dv.getUint32(idx + 24);
+          var dur1 = Number(dv.getBigUint64(idx + 28));
+          if (ts1) out.durationSec = dur1 / ts1;
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    // stsd 取样条目（取第一个非音频条目作为视频轨 fourcc）
+    // 结构：size(4) 'stsd'(4) ver/flags(4) entry_count(4) entry_size(4) entry_fourcc(4) …
+    var s = indexOfAscii(buf, "stsd", searchFrom);
+    if (s > 0) {
+      var cc = fourcc(buf, s + 16);
+      if (cc && cc !== "mp4a" && cc !== "mp4s" && cc !== "ac-3" && cc !== "ec-3") {
+        out.videoCodec = cc;
+        // VisualSampleEntry：宽高位于条目起点 +32 / +34
+        try {
+          var edv = new DataView(buf.buffer, buf.byteOffset);
+          var entryStart = s + 12;
+          var w = edv.getUint16(entryStart + 32);
+          var h = edv.getUint16(entryStart + 34);
+          if (w && h) { out.width = w; out.height = h; }
+        } catch (e) { /* ignore */ }
+      }
+    }
+    return out;
+  }
+
+  function indexOfAscii(buf, str, from) {
+    var n = str.length;
+    for (var i = from || 0; i <= buf.length - n; i++) {
+      var hit = true;
+      for (var j = 0; j < n; j++) {
+        if (buf[i + j] !== str.charCodeAt(j)) { hit = false; break; }
+      }
+      if (hit) return i;
+    }
+    return -1;
+  }
+
+  async function inspectMp4(file) {
+    if (!/\.(mp4|m4v|mov|3gp|mp4v|mpg4)$/i.test(file.name)) return null;
+    try {
+      var moov = await findMoov(file);
+      if (!moov) return { error: "未找到 moov（可能仍未完成写入 / 非 MP4 容器）" };
+      return parseMoov(moov);
+    } catch (e) {
+      return { error: e.message };
+    }
+  }
+
+  /* ============================================================
+   * 3. 主流程
+   * ============================================================ */
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fileInput = $("file"), drop = $("drop"), result = $("result");
+
+  $("pick").addEventListener("click", function (e) {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  drop.addEventListener("click", function () { fileInput.click(); });
+  fileInput.addEventListener("change", function () {
+    if (fileInput.files && fileInput.files[0]) analyze(fileInput.files[0]);
+  });
+  ["dragenter", "dragover"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("hover"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("hover"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) analyze(f);
+  });
+
+  function fmtBytes(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+    if (n >= 1048576) return (n / 1048576).toFixed(2) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+    return n + " B";
+  }
+  function fmtMs(ms) {
+    var s = ms / 1000;
+    var m = Math.floor(s / 60);
+    var r = (s - m * 60).toFixed(2);
+    return s.toFixed(2) + " 秒" + (m > 0 ? "（" + m + " 分 " + r + " 秒）" : "");
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  var KIND_LABEL = {
+    image: "图片 (IMAGE, 1)", video: "视频 (VIDEO, 2)", audio: "音频 (AUDIO, 3)",
+    voice: "语音 (AUDIO, 3)", pdf: "PDF (FILE, 14)", photoshop: "PSD (FILE, 14)",
+    illustrator: "AI (FILE, 14)", powerpoint: "PPT (FILE, 14)", excel: "Excel (FILE, 14)",
+    word: "Word (FILE, 14)", document: "文档 (FILE, 14)", zip: "压缩包 (FILE, 14)",
+    unknown: "未识别 (FILE, 14)"
+  };
+
+  async function analyze(file) {
+    result.classList.remove("hidden");
+    var verdict = $("verdict"), vt = $("verdictTitle"), vd = $("verdictDesc");
+    verdict.className = "verdict v-idle";
+    verdict.querySelector(".icon").textContent = "…";
+    vt.textContent = "检测中…";
+    vd.textContent = "正在读取媒体元数据与生成缩略图，请不要关闭页面。";
+    $("fileInfo").innerHTML = "";
+    $("checks").tBodies[0].innerHTML = "";
+    $("diag").innerHTML = "";
+
+    var name = file.name;
+    var mExt = name.match(EXT_HP);
+    var ext = mExt ? mExt[1] : "";
+    var kindV1 = classify(name, "V1");
+    var kindV2 = classify(name, "V2");
+    var sizeRes = sizeCheck(file);
+    var mp4 = await inspectMp4(file);
+    var isVideoExt = (kindV1 === "video");
+
+    var durationRes = null, thumbRes = null, thumbDuration = null;
+    if (isVideoExt) {
+      durationRes = await probeDuration(file);
+      if (durationRes.ok) {
+        thumbDuration = durationRes.durationMs;
+        // 只有体积与时长都通过，扩展才会走到缩略图这一步
+        if (durationRes.durationMs <= MAX_DURATION_MS && sizeRes.ok) {
+          thumbRes = await probeThumbnail(file);
+        }
+      }
+    }
+
+    /* ---------- 文件属性表 ---------- */
+    var codecInfo = null;
+    if (mp4 && !mp4.error && mp4.videoCodec) {
+      codecInfo = CODEC_MAP[mp4.videoCodec] || { label: mp4.videoCodec + "（未知编码）", support: "warn" };
+    }
+    var infoRows = [
+      ["文件名", name],
+      ["扩展名", ext ? "." + ext : "（无）"],
+      ["文件大小", fmtBytes(file.size) + "　（" + file.size.toLocaleString() + " 字节）"],
+      ["浏览器 MIME", file.type || "（浏览器未给出）"],
+      ["识别类型（普通会话）", KIND_LABEL[kindV1] || kindV1],
+      ["识别类型（E2EE V2）", KIND_LABEL[kindV2] || kindV2]
+    ];
+    if (mp4) {
+      if (mp4.error) {
+        infoRows.push(["容器解析", "失败：" + mp4.error]);
+      } else {
+        infoRows.push(["容器时长（moov）", mp4.durationSec != null ? mp4.durationSec.toFixed(3) + " 秒" : "未解析到"]);
+        if (mp4.videoCodec) {
+          infoRows.push(["视频轨编码", mp4.videoCodec + "　→　" + codecInfo.label]);
+        }
+        if (mp4.width && mp4.height) {
+          infoRows.push(["容器声明分辨率", mp4.width + " × " + mp4.height]);
+        }
+      }
+    }
+    $("fileInfo").innerHTML = infoRows.map(function (r) {
+      return "<tr><td class='k'>" + esc(r[0]) + "</td><td class='v'>" + esc(r[1]) + "</td></tr>";
+    }).join("");
+
+    /* ---------- 校验项 ---------- */
+    var checks = [];
+    function pushCheck(label, actual, expect, res, reason) {
+      checks.push({ label: label, actual: actual, expect: expect, res: res, reason: reason || "" });
+    }
+
+    // 1 扩展名
+    pushCheck("扩展名可解析", ext ? "." + ext : "无后缀", "存在 “.” 后的后缀",
+      ext ? "pass" : "fail",
+      ext ? "" : "扩展逻辑取不到后缀，直接命中 if(!i || !Dk(a)) → FILE");
+
+    // 2 类型
+    if (isVideoExt) {
+      pushCheck("类型识别", "video", "video", "pass", "");
+    } else {
+      pushCheck("类型识别", KIND_LABEL[kindV1] || kindV1, "video", "fail",
+        "不是视频扩展名，会直接按该类型发送（非视频类型本身即 contentType 14），不会进入视频分支");
+    }
+
+    // 3 体积
+    if (isVideoExt) {
+      pushCheck("文件体积",
+        fmtBytes(file.size) + (file.size > MAX_VIDEO_SIZE ? "　超出上限 " + fmtBytes(file.size - MAX_VIDEO_SIZE) : ""),
+        "≤ 200 MB（" + MAX_VIDEO_SIZE.toLocaleString() + " 字节）",
+        sizeRes.ok ? "pass" : "fail",
+        sizeRes.ok ? "" : "Dk() 返回 false，命中 if(!i || !Dk(a)) → FILE（不会报错，静默降级）");
+      if (file.size > MAX_TOTAL) {
+        pushCheck("总上限 1 GB", fmtBytes(file.size), "≤ 1 GB", "fail", "超过全局上限，直接判为 FILE");
+      }
+    }
+
+    // 4 元数据
+    if (isVideoExt) {
+      if (durationRes && durationRes.ok) {
+        pushCheck("元数据读取", "成功，duration=" + durationRes.duration.toFixed(3) + " 秒",
+          "loadedmetadata 正常触发", "pass", "");
+      } else {
+        pushCheck("元数据读取", durationRes ? ("失败：" + durationRes.message) : "未执行",
+          "loadedmetadata 正常触发", "fail",
+          "Ok() 的 Promise 被 reject（或永不结束），catch 兜底 → FILE");
+      }
+    }
+
+    // 5 时长
+    var durationOk = false;
+    if (isVideoExt && durationRes && durationRes.ok) {
+      durationOk = durationRes.durationMs <= MAX_DURATION_MS;
+      pushCheck("视频时长", fmtMs(durationRes.durationMs) + "　(" + durationRes.durationMs + " ms)",
+        "≤ 300000 ms（5 分钟）",
+        durationOk ? "pass" : "fail",
+        durationOk ? "" : "超过 5 分钟：if(e <= 3e5) 不成立，直接 return {type: EU.FILE}");
+    } else if (isVideoExt) {
+      pushCheck("视频时长", "未取到", "≤ 300000 ms（5 分钟）", "skip", "元数据读取失败，无法判断");
+    }
+
+    // 6 可解码性（分辨率）
+    var dimsOk = false;
+    if (isVideoExt && durationRes && durationRes.ok) {
+      var vw = durationRes.videoWidth, vh = durationRes.videoHeight;
+      dimsOk = vw > 0 && vh > 0;
+      pushCheck("视频尺寸（视频元素解码结果）", vw + " × " + vh,
+        "两值均 > 0", dimsOk ? "pass" : "fail",
+        dimsOk ? "" : "浏览器未解出视频帧：videoWidth/videoHeight 为 0，缩略图尺寸计算得到 NaN → canvas 0×0");
+    } else if (isVideoExt) {
+      pushCheck("视频尺寸（视频元素解码结果）", "未取到", "两值均 > 0", "skip", "元数据读取失败，无法判断");
+    }
+
+    // 7 缩略图
+    if (isVideoExt && durationRes && durationRes.ok && durationOk && sizeRes.ok) {
+      if (thumbRes && thumbRes.ok) {
+        pushCheck("缩略图生成", thumbRes.width + " × " + thumbRes.height + "，JPEG " + fmtBytes(thumbRes.size),
+          "canvas(≤384×288, contain) → toBlob 非 null", "pass", "");
+      } else {
+        var tReason = "Ik() 抛错 → CP() 的 catch 把 type 改写为 EU.FILE";
+        if (thumbRes && thumbRes.kind === "zero-dims") {
+          tReason = "Ik() 用 videoWidth/videoHeight（=0）计算尺寸得到 NaN → canvas 0×0 → toBlob 返回 null → 抛 IMAGE_RESIZE_FAILED → catch 改写 EU.FILE";
+        }
+        pushCheck("缩略图生成", thumbRes ? thumbRes.message : "未执行",
+          "canvas(≤384×288, contain) → toBlob 非 null", "fail", tReason);
+      }
+    } else if (isVideoExt) {
+      pushCheck("缩略图生成", "未执行", "canvas → toBlob 非 null", "skip",
+        "前置校验（体积 / 时长 / 元数据）未通过，扩展不会走到缩略图这一步");
+    }
+
+    $("checks").tBodies[0].innerHTML = checks.map(function (c) {
+      var cls = c.res === "pass" ? "t-pass" : c.res === "fail" ? "t-fail" : c.res === "warn" ? "t-warn" : "t-skip";
+      var txt = c.res === "pass" ? "通过" : c.res === "fail" ? "不通过" : c.res === "warn" ? "注意" : "未执行";
+      return "<tr><td class='k'>" + esc(c.label) + "</td>" +
+        "<td><div class='v'>" + esc(c.actual) + "</div>" +
+        (c.reason ? "<div class='reason'>" + esc(c.reason) + "</div>" : "") + "</td>" +
+        "<td style='color:var(--text-2);font-size:12.5px'>" + esc(c.expect) + "</td>" +
+        "<td><span class='tag " + cls + "'>" + txt + "</span></td></tr>";
+    }).join("");
+
+    /* ---------- 结论 ---------- */
+    var failed = checks.filter(function (c) { return c.res === "fail"; });
+    var expectedType, verdictCls, verdictIcon, title, desc, diagHtml;
+
+    if (!isVideoExt) {
+      // 非视频：按其真实类型给出预期值（图片 1 / 音频 3 / 其余 14）
+      var fallbackMap = { image: 1, audio: 3, voice: 3 };
+      var typeNameMap = { 1: "IMAGE", 3: "AUDIO", 14: "FILE" };
+      expectedType = fallbackMap[kindV1] || 14;
+      verdictCls = "v-warn"; verdictIcon = "!";
+      title = "不会作为视频发送 → contentType = " + expectedType + "（" + typeNameMap[expectedType] + "）";
+      desc = "扩展按扩展名判定为「" + (KIND_LABEL[kindV1] || kindV1) + "」，压根不会进入视频分支。";
+      diagHtml = "<div class='note'>这是<b>预期行为</b>：<code>jk()</code> 只按扩展名分类，" +
+        (expectedType === 14
+          ? "文档 / 压缩包 / 未知后缀最终由 <code>sP()</code> 的 <code>case EU.FILE</code> 组装，<code>contentType = 14</code>。"
+          : "该类型会走对应的分支（" + typeNameMap[expectedType] + "）。") +
+        "若你希望它作为视频播放，请把后缀改成受支持的类型（.mp4 / .mov / .m4v / .3gp）并确认编码可解码。</div>";
+    } else if (failed.length === 0) {
+      expectedType = 2;
+      verdictCls = "v-pass"; verdictIcon = "✓";
+      title = "满足全部条件 → contentType = 2 (VIDEO)";
+      desc = "时长 " + fmtMs(durationRes.durationMs) + "、体积 " + fmtBytes(file.size) + "、分辨率 " + durationRes.videoWidth + "×" + durationRes.videoHeight + "，缩略图可正常生成。";
+      diagHtml = "<div class='note'>这条文件在发送时会被分类为 <code>EU.VIDEO</code>，消息体将带上 <code>DURATION</code> 与 <code>MEDIA_THUMB_INFO</code>（E2EE V2 下）。<br>唯一仍可能降级的场景：会话开启 Letter Sealing 且媒体流为 V2 时，<code>jP()</code> 的 wasm 转码失败（编码非 H.264 时更容易触发），这属于运行时问题，无法离线判断。</div>";
+    } else {
+      expectedType = 14;
+      verdictCls = "v-fail"; verdictIcon = "✕";
+      title = "不满足视频条件 → 会被降级为 contentType = 14 (FILE)";
+      desc = "共 " + failed.length + " 项不通过：" + failed.map(function (c) { return c.label; }).join("、");
+      diagHtml = renderDiag(file, failed, durationRes, thumbRes, codecInfo, mp4);
+    }
+
+    verdict.className = "verdict " + verdictCls;
+    verdict.querySelector(".icon").textContent = verdictIcon;
+    vt.textContent = title;
+    vd.textContent = desc;
+    var e2eeNote = "";
+    if (isVideoExt && kindV2 !== "video") {
+      e2eeNote = "<div class='note' style='margin-top:10px'><b>E2EE 差异：</b>该后缀不在 Letter Sealing（媒体流 V2）的视频白名单内（仅 <code>mp4 / mov / m4v / 3gp</code> 受支持）。在开启加密的会话中，<code>jk()</code> 会把它判为「" +
+        esc(KIND_LABEL[kindV2] || kindV2) + "」，同样以 <code>contentType = 14</code> 发送。</div>";
+    }
+
+    var concl = "<div class='note' style='margin-top:12px'>判定结论：该文件提交时 <code>contentType</code> 预计为 <b>" + expectedType + "</b>";
+    if (expectedType === 14 && isVideoExt) {
+      concl += "（原本应为 2，被前端在 <code>CP()</code> 中兜底改写；消息体只会保留 <code>FILE_NAME</code> 与 <code>FILE_SIZE</code>）";
+    } else if (expectedType === 2) {
+      concl += "（消息体会带 <code>DURATION</code>，E2EE 媒体流 V2 下还会带 <code>MEDIA_THUMB_INFO</code>）";
+    }
+    concl += "。</div>";
+
+    $("diag").innerHTML = diagHtml + e2eeNote + concl;
+
+    result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function renderDiag(file, failed, durationRes, thumbRes, codecInfo, mp4) {
+    var items = [];
+
+    failed.forEach(function (c) {
+      var advice = "";
+      if (c.label === "文件体积") {
+        advice = "视频走 FILE 分支是因为视频体积上限 200 MB；若要作为视频发送，需要先压缩码率 / 缩短时长。";
+      } else if (c.label === "视频时长") {
+        advice = "5 分钟是硬上限，只能裁剪或提高压缩率缩短时长。";
+      } else if (c.label === "元数据读取") {
+        advice = "浏览器连元数据都读不出来，通常是容器损坏或封装异常；重新封装（remux）即可。";
+      } else if (c.label === "视频尺寸（视频元素解码结果）") {
+        advice = "这是最隐蔽的一类：容器能读、时长正常，但解码器不支持该编码，videoWidth 为 0。重编码为 H.264 即可。";
+      } else if (c.label === "缩略图生成") {
+        advice = "缩略图阶段抛错会被 CP() 的 catch 吞掉并改写为 FILE，界面上不会有任何提示。";
+      } else if (c.label === "类型识别") {
+        advice = "扩展只看扩展名，改后缀即可进入视频分支（但编码仍需可解码）。";
+      }
+      items.push("<div class='note' style='margin-top:10px'><b>" + esc(c.label) + "：</b>" + esc(c.actual) +
+        "<br>" + esc(c.reason) + "<br><span style='color:var(--text-3)'>建议：" + esc(advice) + "</span></div>");
+    });
+
+    if (codecInfo && codecInfo.support === "fail") {
+      items.push("<div class='note' style='margin-top:10px'><b>编码层面定位：</b>视频轨为 <code>" +
+        esc(mp4.videoCodec) + "</code>（" + esc(codecInfo.label) + "），Chrome 解码器不支持该编码，因此 <code>videoWidth</code> 恒为 0，" +
+        "缩略图必然失败。<br><span style='color:var(--text-3)'>修复：用 ffmpeg 重编码为 H.264，例如 <code>ffmpeg -i in.mp4 -c:v libx264 -pix_fmt yuv420p -c:a copy out.mp4</code></span></div>");
+    } else if (codecInfo && codecInfo.support === "warn") {
+      items.push("<div class='note' style='margin-top:10px'><b>编码提示：</b><code>" + esc(mp4.videoCodec) +
+        "</code>（" + esc(codecInfo.label) + "）依赖硬件解码，Chrome 在部分机器上无法解码，从而 <code>videoWidth = 0</code> 被降级。建议转 H.264 以保证兼容。</div>");
+    } else if (thumbRes && thumbRes.kind === "zero-dims" && codecInfo && codecInfo.support === "pass") {
+      items.push("<div class='note' style='margin-top:10px'><b>编码提示：</b>视频轨为 <code>" + esc(mp4.videoCodec) +
+        "</code>（" + esc(codecInfo.label) + "），编码本身受支持，但本次未能解码出帧；可重试或检查文件是否损坏。</div>");
+    }
+
+    if (file.size > MAX_VIDEO_SIZE && file.size <= MAX_TOTAL) {
+      items.push("<div class='note' style='margin-top:10px'>注意：该文件 <b>仍然可以发送</b>，只是会以文件形式（14）而不是视频（2），对方需要下载后播放。</div>");
+    }
+
+    return items.join("");
+  }
+})();
+</script>
+</body>
+</html>
